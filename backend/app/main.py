@@ -5,8 +5,15 @@ from fastapi import FastAPI, HTTPException, Request
 from neo4j.exceptions import DriverError, Neo4jError
 
 from app.core.config import settings
+
 from app.db.neo4j_client import Neo4jClient
 from app.db.schema import initialize_schema
+
+from app.services.chunker import Chunker
+from app.services.embeddings import EmbeddingService
+from app.services.ingestion import IngestionService
+
+from app.routes.documents import router as documents_router
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -31,7 +38,23 @@ async def lifespan(app: FastAPI):
             client=client, embedding_dimension=settings.embedding_dimension
         )
 
+        logger.info("Loading embedding model")
+
+        embedding_service = EmbeddingService(
+            model_name=settings.embedding_model, dimension=settings.embedding_dimension
+        )
+
+        chunker = Chunker(
+            model_name=settings.embedding_model, chunk_size=300, overlap=50
+        )
+
+        ingestion_service = IngestionService(
+            client=client, chunker=chunker, embedding_service=embedding_service
+        )
+
         app.state.neo4j = client
+        app.state.embedding_service = embedding_service
+        app.state.ingestion_service = ingestion_service
 
         logger.info("Application startup completed")
 
@@ -54,6 +77,9 @@ app = FastAPI(
         "platform for multi-hop question answering."
     ),
 )
+
+
+app.include_router(documents_router)
 
 
 @app.get("/")
@@ -84,7 +110,6 @@ def readiness_check(request: Request):
     try:
 
         if not client.ping():
-
             raise HTTPException(status_code=503, detail="Database is not ready")
 
     except (DriverError, Neo4jError):
