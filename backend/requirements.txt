@@ -1,0 +1,5 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+python-dotenv
+neo4j>=5.26,<6
