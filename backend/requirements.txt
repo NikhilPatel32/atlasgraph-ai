@@ -7,3 +7,4 @@ pymupdf
 fastembed
 tokenizers
 python-multipart
+groq

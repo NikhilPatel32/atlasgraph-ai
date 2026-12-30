@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     neo4j_password: SecretStr
     neo4j_database: str = "neo4j"
 
+    groq_api_key: SecretStr
+    groq_model: str = "openai/gpt-oss-20b"
+
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dimension: Literal[384] = 384
 

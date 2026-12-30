@@ -12,8 +12,12 @@ from app.db.schema import initialize_schema
 from app.services.chunker import Chunker
 from app.services.embeddings import EmbeddingService
 from app.services.ingestion import IngestionService
+from app.services.llm import LLMClient
+from app.services.vector_retriever import VectorRetriever
+from app.services.rag import RAGService
 
 from app.routes.documents import router as documents_router
+from app.routes.rag import router as rag_router
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -29,6 +33,7 @@ async def lifespan(app: FastAPI):
     logger.info("Starting AtlasGraph AI")
 
     client = Neo4jClient(settings)
+    llm = None
 
     try:
 
@@ -37,8 +42,6 @@ async def lifespan(app: FastAPI):
         initialize_schema(
             client=client, embedding_dimension=settings.embedding_dimension
         )
-
-        logger.info("Loading embedding model")
 
         embedding_service = EmbeddingService(
             model_name=settings.embedding_model, dimension=settings.embedding_dimension
@@ -52,9 +55,21 @@ async def lifespan(app: FastAPI):
             client=client, chunker=chunker, embedding_service=embedding_service
         )
 
+        llm = LLMClient(
+            api_key=settings.groq_api_key.get_secret_value(), model=settings.groq_model
+        )
+
+        vector_retriever = VectorRetriever(
+            client=client, embedding_service=embedding_service
+        )
+
+        rag_service = RAGService(retriever=vector_retriever, llm=llm)
+
         app.state.neo4j = client
         app.state.embedding_service = embedding_service
         app.state.ingestion_service = ingestion_service
+        app.state.llm = llm
+        app.state.rag_service = rag_service
 
         logger.info("Application startup completed")
 
@@ -62,7 +77,11 @@ async def lifespan(app: FastAPI):
 
     finally:
 
-        client.close()
+        try:
+            if llm is not None:
+                llm.close()
+        finally:
+            client.close()
 
         logger.info("Application shutdown completed")
 
@@ -78,8 +97,8 @@ app = FastAPI(
     ),
 )
 
-
 app.include_router(documents_router)
+app.include_router(rag_router)
 
 
 @app.get("/")
